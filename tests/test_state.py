@@ -10,3 +10,12 @@ def test_cooldown_and_improve(tmp_path: Path):
     state.mark(key, 25.0)
     assert not state.should_alert(key, 26.0, cooldown_sec=10_000, improve_pp=15.0)
     assert state.should_alert(key, 41.0, cooldown_sec=10_000, improve_pp=15.0)
+
+
+def test_heartbeat_day_persists(tmp_path: Path):
+    path = tmp_path / "state.json"
+    state = AlertState(path)
+    assert state.last_heartbeat_day() is None
+    state.mark_heartbeat_day("2026-08-14")
+    again = AlertState(path)
+    assert again.last_heartbeat_day() == "2026-08-14"

@@ -40,10 +40,12 @@ class AlertState:
         alerts[key] = {"ts": int(time.time()), "edge_pct": edge_pct}
         self.save()
 
-    def last_heartbeat(self) -> int:
-        return int(self._data.get("heartbeat_ts") or 0)
+    def last_heartbeat_day(self) -> str | None:
+        day = self._data.get("heartbeat_day")
+        return str(day) if day else None
 
-    def mark_heartbeat(self) -> None:
+    def mark_heartbeat_day(self, day: str) -> None:
+        self._data["heartbeat_day"] = day
         self._data["heartbeat_ts"] = int(time.time())
         self.save()
 

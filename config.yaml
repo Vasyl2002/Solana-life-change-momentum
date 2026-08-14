@@ -1,5 +1,5 @@
-# Solana mispricing bot. Alerts only on fat +20% holes vs oracle,
-# never on meme dust. Quiet by default: no heartbeat spam.
+# Solana mispricing bot. Alerts on fat +20% holes vs oracle.
+# Daily 21:00 Kyiv ping: bot is alive. No other heartbeat spam.
 
 min_edge_pct: 20.0
 quote_sol: 1.0
@@ -28,4 +28,5 @@ bridge_chains:
   - bsc
 
 startup_alert: true
-heartbeat_hours: 0
+heartbeat_hour: 21
+timezone: Europe/Kyiv

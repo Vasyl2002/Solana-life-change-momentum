@@ -137,8 +137,12 @@ class Settings(BaseSettings):
         return bool(self.v("startup_alert", True))
 
     @property
-    def heartbeat_hours(self) -> float:
-        return float(self.v("heartbeat_hours", 0))
+    def heartbeat_hour(self) -> int:
+        return int(self.v("heartbeat_hour", 21))
+
+    @property
+    def timezone(self) -> str:
+        return str(self.v("timezone", "Europe/Kyiv"))
 
     @property
     def state_path(self) -> Path:

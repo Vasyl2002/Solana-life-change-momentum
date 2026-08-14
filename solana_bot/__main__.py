@@ -5,8 +5,10 @@ import asyncio
 import logging
 import sys
 import time
+from datetime import datetime
 
 from solana_bot.config import get_settings
+from solana_bot.heartbeat import load_tz, should_send_daily
 from solana_bot.http import Http
 from solana_bot.scanner import run_scan
 from solana_bot.state import AlertState
@@ -40,14 +42,19 @@ async def _maybe_startup(settings, telegram: Telegram, state: AlertState) -> Non
 
 
 async def _maybe_heartbeat(settings, telegram: Telegram, state: AlertState) -> None:
-    hours = settings.heartbeat_hours
-    if hours <= 0:
+    hour = settings.heartbeat_hour
+    if hour < 0:
         return
-    last = state.last_heartbeat()
-    if last and time.time() - last < hours * 3600:
+    now = datetime.now(load_tz(settings.timezone))
+    if not should_send_daily(now, state.last_heartbeat_day(), hour):
         return
-    await telegram.send(f"Solana bot alive. Порог +{settings.min_edge * 100:.0f}%. Тишина = дыр нет.")
-    state.mark_heartbeat()
+    text = (
+        "✅ Бот работает, всё в порядке.\n"
+        f"Скан идёт. Порог +{settings.min_edge * 100:.0f}% к 1 SOL.\n"
+        "Если появится жирная дыра — сразу напишу. Тишина = дыр нет."
+    )
+    if await telegram.send(text):
+        state.mark_heartbeat_day(now.date().isoformat())
 
 
 async def amain(once: bool) -> None:
