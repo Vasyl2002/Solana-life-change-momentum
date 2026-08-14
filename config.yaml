@@ -1,0 +1,31 @@
+# Solana mispricing bot. Alerts only on fat +20% holes vs oracle,
+# never on meme dust. Quiet by default: no heartbeat spam.
+
+min_edge_pct: 20.0
+quote_sol: 1.0
+scan_interval_sec: 60
+alert_cooldown_sec: 21600
+edge_improve_pp: 15.0
+
+top_n: 5
+min_top5_liquidity_usd: 2000000
+min_quote_liquidity_usd: 50000
+min_pool_tvl_usd: 10000
+min_out_usd: 40
+
+jupiter_base: https://lite-api.jup.ag
+coingecko_base: https://api.coingecko.com/api/v3
+allbridge_base: https://core.api.allbridgecoreapi.net
+mayan_base: https://price-api.mayan.finance
+debridge_base: https://dln.debridge.finance
+lifi_base: https://li.quest
+mayan_sdk_version: "16_0_0"
+
+bridge_chains:
+  - ethereum
+  - base
+  - arbitrum
+  - bsc
+
+startup_alert: true
+heartbeat_hours: 0
