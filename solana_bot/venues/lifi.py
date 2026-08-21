@@ -100,7 +100,17 @@ async def _one_leg(
         from_address=DUMMY_SOL,
         to_address=DUMMY_EVM,
     )
-    hit = _from_quote(q, settings, src_symbol, dest_sym, chain, src_mint, dest, "bridge-out")
+    hit = _from_quote(
+        q,
+        settings,
+        src_symbol,
+        dest_sym,
+        src_mint,
+        dest,
+        "bridge-out",
+        from_chain="solana",
+        to_chain=chain,
+    )
     if hit:
         out.append(hit)
     q2 = await _quote(
@@ -114,7 +124,17 @@ async def _one_leg(
         from_address=DUMMY_EVM,
         to_address=DUMMY_SOL,
     )
-    hit = _from_quote(q2, settings, dest_sym, src_symbol, "solana", dest, src_mint, "bridge-in")
+    hit = _from_quote(
+        q2,
+        settings,
+        dest_sym,
+        src_symbol,
+        dest,
+        src_mint,
+        "bridge-in",
+        from_chain=chain,
+        to_chain="solana",
+    )
     if hit:
         out.append(hit)
     return out
@@ -157,10 +177,12 @@ def _from_quote(
     settings: Settings,
     from_sym: str,
     to_sym: str,
-    dest_chain: str,
     from_mint: str,
     to_mint: str,
     kind: str,
+    *,
+    from_chain: str,
+    to_chain: str,
 ) -> Quote | None:
     if not isinstance(data, dict) or data.get("message"):
         return None
@@ -175,24 +197,30 @@ def _from_quote(
     if not is_fat_hit(in_usd, out_usd, settings.min_edge, settings.min_out_usd):
         return None
     action = data.get("action") or {}
-    from_dec = int((action.get("fromToken") or {}).get("decimals") or 0)
-    to_dec = int((action.get("toToken") or {}).get("decimals") or 0)
+    from_tok = action.get("fromToken") or {}
+    to_tok = action.get("toToken") or {}
+    from_dec = int(from_tok.get("decimals") or 0)
+    to_dec = int(to_tok.get("decimals") or 0)
     amount_in = float(est.get("fromAmount") or 0) / (10 ** from_dec if from_dec else 1)
     amount_out = float(est.get("toAmount") or 0) / (10 ** to_dec if to_dec else 1)
     tool = str(data.get("tool") or "Li.Fi")
+    src_addr = str(from_tok.get("address") or from_mint)
+    dst_addr = str(to_tok.get("address") or to_mint)
     return Quote(
         venue="Li.Fi",
-        venue_detail=f"{tool} {from_sym}→{to_sym} {dest_chain}",
+        venue_detail=tool,
         pair=f"{from_sym}/{to_sym}",
         from_symbol=from_sym,
         to_symbol=to_sym,
-        from_mint=from_mint,
-        to_mint=to_mint,
+        from_mint=src_addr,
+        to_mint=dst_addr,
         amount_in=amount_in,
         amount_out=amount_out,
         in_usd=in_usd,
         out_usd=out_usd,
         edge=edge(in_usd, out_usd),
         quote_kind=kind,
+        from_chain=from_chain,
+        to_chain=to_chain,
         url="https://jumper.exchange/",
     )

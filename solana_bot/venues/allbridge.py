@@ -163,6 +163,8 @@ async def scan_allbridge(
                     out_usd=out_usd,
                     edge=edge(in_usd, out_usd),
                     quote_kind="swap-pool",
+                    from_chain="solana",
+                    to_chain="solana",
                     url="https://core.allbridge.io/",
                 )
             )
@@ -201,8 +203,8 @@ async def scan_allbridge(
                     venue="Allbridge Core",
                     venue_detail=f"bridge SOL→{dst.chain} {symbol}",
                     pair=f"{symbol} SOL/{dst.chain}",
-                    from_symbol=f"{symbol}",
-                    to_symbol=f"{symbol}-{dst.chain}",
+                    from_symbol=symbol,
+                    to_symbol=symbol,
                     from_mint=sol.token,
                     to_mint=dst.token,
                     amount_in=human_in,
@@ -211,6 +213,8 @@ async def scan_allbridge(
                     out_usd=out_usd,
                     edge=edge(in_usd, out_usd),
                     quote_kind="bridge",
+                    from_chain="solana",
+                    to_chain=dst.chain,
                     url="https://core.allbridge.io/",
                 )
             )

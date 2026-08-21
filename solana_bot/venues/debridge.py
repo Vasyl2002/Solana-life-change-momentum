@@ -99,7 +99,17 @@ async def _one_leg(
         dst_token=dest,
         dst_recipient=DUMMY_EVM,
     )
-    hit = _from_estimation(q, settings, src_symbol, dest_sym, chain, src_mint, dest, "bridge-out")
+    hit = _from_estimation(
+        q,
+        settings,
+        src_symbol,
+        dest_sym,
+        src_mint,
+        dest,
+        "bridge-out",
+        from_chain="solana",
+        to_chain=chain,
+    )
     if hit:
         out.append(hit)
     q2 = await _create_tx(
@@ -112,7 +122,17 @@ async def _one_leg(
         dst_token=src_mint,
         dst_recipient=DUMMY_SOL,
     )
-    hit = _from_estimation(q2, settings, dest_sym, src_symbol, "solana", dest, src_mint, "bridge-in")
+    hit = _from_estimation(
+        q2,
+        settings,
+        dest_sym,
+        src_symbol,
+        dest,
+        src_mint,
+        "bridge-in",
+        from_chain=chain,
+        to_chain="solana",
+    )
     if hit:
         out.append(hit)
     return out
@@ -154,10 +174,12 @@ def _from_estimation(
     settings: Settings,
     from_sym: str,
     to_sym: str,
-    dest_chain: str,
     from_mint: str,
     to_mint: str,
     kind: str,
+    *,
+    from_chain: str,
+    to_chain: str,
 ) -> Quote | None:
     if not isinstance(data, dict):
         return None
@@ -174,19 +196,23 @@ def _from_estimation(
     amount_out = float(dst.get("recommendedAmount") or dst.get("amount") or 0) / (
         10 ** int(dst.get("decimals") or 0) or 1
     )
+    src_addr = str(src.get("address") or from_mint)
+    dst_addr = str(dst.get("address") or to_mint)
     return Quote(
         venue="deBridge",
-        venue_detail=f"DLN {from_sym}→{to_sym} {dest_chain}",
+        venue_detail="DLN",
         pair=f"{from_sym}/{to_sym}",
         from_symbol=from_sym,
         to_symbol=to_sym,
-        from_mint=from_mint,
-        to_mint=to_mint,
+        from_mint=src_addr,
+        to_mint=dst_addr,
         amount_in=amount_in,
         amount_out=amount_out,
         in_usd=in_usd,
         out_usd=out_usd,
         edge=edge(in_usd, out_usd),
         quote_kind=kind,
+        from_chain=from_chain,
+        to_chain=to_chain,
         url="https://app.debridge.finance/",
     )

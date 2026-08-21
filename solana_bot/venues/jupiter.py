@@ -108,6 +108,8 @@ async def _quote_pair(
         out_usd=out_usd,
         edge=edge(in_usd, out_usd),
         quote_kind="swap",
+        from_chain="solana",
+        to_chain="solana",
         url=f"https://jup.ag/swap/{src.mint}-{dst.mint}",
         extra={"priceImpactPct": data.get("priceImpactPct")},
     )

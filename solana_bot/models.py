@@ -28,6 +28,8 @@ class Quote:
     out_usd: float
     edge: float
     quote_kind: str
+    from_chain: str = "solana"
+    to_chain: str = "solana"
     url: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -37,7 +39,10 @@ class Quote:
 
     @property
     def dedupe_key(self) -> str:
-        return f"{self.venue}:{self.from_mint}:{self.to_mint}:{self.quote_kind}:{self.pair}"
+        return (
+            f"{self.venue}:{self.from_chain}:{self.from_mint}:"
+            f"{self.to_chain}:{self.to_mint}:{self.quote_kind}"
+        )
 
 
 @dataclass(slots=True)

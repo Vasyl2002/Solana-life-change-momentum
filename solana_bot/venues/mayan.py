@@ -80,7 +80,21 @@ async def _one_leg(
         to_chain=chain,
         amount_in=human_in,
     )
-    hit = _to_hit(q, settings, src, dest_sym, chain, human_in, src_px, usdc_px, "bridge-out")
+    hit = _to_hit(
+        q,
+        settings,
+        src,
+        dest_sym,
+        dest,
+        human_in,
+        src_px,
+        usdc_px,
+        "bridge-out",
+        from_chain="solana",
+        to_chain=chain,
+        from_mint=src.mint,
+        to_mint=dest,
+    )
     if hit:
         out.append(hit)
     rev = await _quote(
@@ -97,11 +111,13 @@ async def _one_leg(
         settings,
         Token(dest_sym, dest, 6, is_stable=True),
         src.symbol,
-        "solana",
+        src.mint,
         None,
         usdc_px if dest_sym in {"USDC", "USDT"} else src_px,
         src_px,
         "bridge-in",
+        from_chain=chain,
+        to_chain="solana",
         from_mint=dest,
         to_mint=src.mint,
     )
@@ -152,13 +168,16 @@ def _to_hit(
     settings: Settings,
     src: Token,
     dest_sym: str,
-    dest_chain: str,
+    dest_mint: str,
     human_in: float | None,
     src_px: float,
     dest_px: float,
     kind: str,
-    from_mint: str | None = None,
-    to_mint: str | None = None,
+    *,
+    from_chain: str,
+    to_chain: str,
+    from_mint: str,
+    to_mint: str,
 ) -> Quote | None:
     if not raw:
         return None
@@ -172,20 +191,26 @@ def _to_hit(
         out_usd = amount_out
     if not is_fat_hit(in_usd, out_usd, settings.min_edge, settings.min_out_usd):
         return None
+    from_tok = raw.get("fromToken") or {}
+    to_tok = raw.get("toToken") or {}
+    src_addr = str(from_tok.get("contract") or from_tok.get("mint") or from_mint)
+    dst_addr = str(to_tok.get("contract") or to_tok.get("mint") or to_mint or dest_mint)
     route = str(raw.get("type") or "Mayan")
     return Quote(
         venue="Mayan",
-        venue_detail=f"{route} {src.symbol}→{dest_sym} {dest_chain}",
+        venue_detail=route,
         pair=f"{src.symbol}/{dest_sym}",
         from_symbol=src.symbol,
         to_symbol=dest_sym,
-        from_mint=from_mint or src.mint,
-        to_mint=to_mint or dest_sym,
+        from_mint=src_addr,
+        to_mint=dst_addr,
         amount_in=amount_in,
         amount_out=amount_out,
         in_usd=in_usd,
         out_usd=out_usd,
         edge=edge(in_usd, out_usd),
         quote_kind=kind,
+        from_chain=from_chain,
+        to_chain=to_chain,
         url="https://swap.mayan.finance/",
     )
