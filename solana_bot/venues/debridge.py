@@ -6,13 +6,13 @@ import logging
 from solana_bot.config import Settings
 from solana_bot.edge import edge, is_fat_hit, raw_amount, size_for_sol
 from solana_bot.http import Http
+from solana_bot.links import debridge_url, fair_px
 from solana_bot.models import Quote
 from solana_bot.oracles import Oracles
 from solana_bot.tokens import (
     BRIDGE_SOLANA,
     CHAIN_IDS,
     DUMMY_EVM,
-    DUMMY_SOL,
     EVM_USDC,
     EVM_USDT,
     USDC,
@@ -29,6 +29,20 @@ def _dest(chain: str, src_mint: str) -> tuple[str, str]:
     return EVM_USDC[chain], "USDC"
 
 
+def executable_out_human(dst: dict) -> float:
+    """Use only the fillable recommended size, never maxTheoretical / marketing USD."""
+    if not isinstance(dst, dict):
+        return 0.0
+    rec = dst.get("recommendedAmount")
+    if rec in (None, "", "0"):
+        return 0.0
+    try:
+        decimals = int(dst.get("decimals") or 0)
+        return float(rec) / (10 ** decimals if decimals else 1)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 async def scan_debridge(
     http: Http,
     settings: Settings,
@@ -39,7 +53,6 @@ async def scan_debridge(
     sol_usd = oracles.sol_usd()
     if sol_usd <= 0:
         return hits
-    usdc_px = oracles.usd(USDC.mint) or 1.0
 
     tasks = []
     for src in BRIDGE_SOLANA:
@@ -54,42 +67,40 @@ async def scan_debridge(
             if chain not in CHAIN_IDS:
                 continue
             dest, dest_sym = _dest(chain, src.mint)
-            dest_raw = raw_amount(size_for_sol(sol_usd, usdc_px, settings.quote_sol_amount), 6)
             tasks.append(
-                _one_leg(
+                _outbound(
                     http,
                     settings,
+                    oracles,
                     src.symbol,
                     src.mint,
                     dest,
                     dest_sym,
                     chain,
                     str(raw_in),
-                    str(dest_raw),
                 )
             )
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for item in results:
-        if isinstance(item, list):
-            hits.extend(item)
+        if isinstance(item, Quote):
+            hits.append(item)
         elif isinstance(item, Exception):
             log.debug("debridge leg failed: %s", item)
     return hits
 
 
-async def _one_leg(
+async def _outbound(
     http: Http,
     settings: Settings,
+    oracles: Oracles,
     src_symbol: str,
     src_mint: str,
     dest: str,
     dest_sym: str,
     chain: str,
     raw_in: str,
-    dest_raw: str,
-) -> list[Quote]:
-    out: list[Quote] = []
-    q = await _create_tx(
+) -> Quote | None:
+    data = await _create_tx(
         http,
         settings,
         src_chain=CHAIN_IDS["solana"]["debridge"],
@@ -99,43 +110,16 @@ async def _one_leg(
         dst_token=dest,
         dst_recipient=DUMMY_EVM,
     )
-    hit = _from_estimation(
-        q,
+    return _from_estimation(
+        data,
         settings,
+        oracles,
         src_symbol,
         dest_sym,
         src_mint,
         dest,
-        "bridge-out",
-        from_chain="solana",
         to_chain=chain,
     )
-    if hit:
-        out.append(hit)
-    q2 = await _create_tx(
-        http,
-        settings,
-        src_chain=CHAIN_IDS[chain]["debridge"],
-        src_token=dest,
-        src_amount=dest_raw,
-        dst_chain=CHAIN_IDS["solana"]["debridge"],
-        dst_token=src_mint,
-        dst_recipient=DUMMY_SOL,
-    )
-    hit = _from_estimation(
-        q2,
-        settings,
-        dest_sym,
-        src_symbol,
-        dest,
-        src_mint,
-        "bridge-in",
-        from_chain=chain,
-        to_chain="solana",
-    )
-    if hit:
-        out.append(hit)
-    return out
 
 
 async def _create_tx(
@@ -161,7 +145,7 @@ async def _create_tx(
                 "dstChainTokenOut": dst_token,
                 "dstChainTokenOutAmount": "auto",
                 "dstChainTokenOutRecipient": dst_recipient,
-                "prependOperatingExpense": "false",
+                "prependOperatingExpense": "true",
             },
         )
     except Exception as exc:
@@ -172,13 +156,12 @@ async def _create_tx(
 def _from_estimation(
     data: dict | None,
     settings: Settings,
+    oracles: Oracles,
     from_sym: str,
     to_sym: str,
     from_mint: str,
     to_mint: str,
-    kind: str,
     *,
-    from_chain: str,
     to_chain: str,
 ) -> Quote | None:
     if not isinstance(data, dict):
@@ -186,16 +169,21 @@ def _from_estimation(
     est = data.get("estimation") or {}
     src = est.get("srcChainTokenIn") or {}
     dst = est.get("dstChainTokenOut") or {}
-    in_usd = float(src.get("approximateUsdValue") or 0)
-    out_usd = float(dst.get("recommendedApproximateUsdValue") or dst.get("approximateUsdValue") or 0)
-    if in_usd <= 0 or out_usd <= 0:
+    try:
+        amount_in = float(src.get("amount") or 0) / (10 ** int(src.get("decimals") or 0) or 1)
+    except (TypeError, ValueError):
         return None
+    amount_out = executable_out_human(dst)
+    if amount_in <= 0 or amount_out <= 0:
+        return None
+    in_px = fair_px(oracles, from_mint, from_sym)
+    out_px = fair_px(oracles, to_mint, to_sym)
+    if not in_px or not out_px:
+        return None
+    in_usd = amount_in * in_px
+    out_usd = amount_out * out_px
     if not is_fat_hit(in_usd, out_usd, settings.min_edge, settings.min_out_usd):
         return None
-    amount_in = float(src.get("amount") or 0) / (10 ** int(src.get("decimals") or 0) or 1)
-    amount_out = float(dst.get("recommendedAmount") or dst.get("amount") or 0) / (
-        10 ** int(dst.get("decimals") or 0) or 1
-    )
     src_addr = str(src.get("address") or from_mint)
     dst_addr = str(dst.get("address") or to_mint)
     return Quote(
@@ -211,8 +199,8 @@ def _from_estimation(
         in_usd=in_usd,
         out_usd=out_usd,
         edge=edge(in_usd, out_usd),
-        quote_kind=kind,
-        from_chain=from_chain,
+        quote_kind="bridge-out",
+        from_chain="solana",
         to_chain=to_chain,
-        url="https://app.debridge.finance/",
+        url=debridge_url("solana", to_chain, src_addr, dst_addr),
     )

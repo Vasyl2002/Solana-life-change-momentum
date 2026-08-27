@@ -70,28 +70,31 @@ def explorer_token_url(chain: str, contract: str) -> str:
 
 
 def format_quote(q: Quote) -> str:
-    edge = q.edge_pct
-    is_bridge = q.quote_kind.startswith("bridge")
+    return format_opportunity([q])
+
+
+def format_opportunity(quotes: list[Quote]) -> str:
+    fat = [q for q in quotes if q.edge_pct >= 0]
+    if not fat:
+        return ""
+    fat.sort(key=lambda q: q.edge, reverse=True)
+    q = fat[0]
     from_chain = chain_label(q.from_chain)
     to_chain = chain_label(q.to_chain)
-    kind = "бридж" if is_bridge else "свап"
-
+    is_bridge = q.from_chain.lower() != q.to_chain.lower() or q.quote_kind.startswith("bridge")
+    kind = "бридж с Solana" if is_bridge else "свап на Solana"
     if is_bridge:
-        route = f"Бридж: {from_chain} → {to_chain}"
-    elif from_chain == to_chain:
-        route = f"Свап на {from_chain}"
+        route = f"Из Solana: {from_chain} → {to_chain}"
     else:
-        route = f"Свап: {from_chain} → {to_chain}"
+        route = f"Свап на {from_chain}"
 
     from_exp = explorer_token_url(q.from_chain, q.from_mint)
     to_exp = explorer_token_url(q.to_chain, q.to_mint)
 
     lines = [
-        f"🚨 <b>SOLANA MISPRICING +{edge:.1f}%</b>",
+        f"🚨 <b>SOLANA MISPRICING +{q.edge_pct:.1f}%</b>",
         "",
         f"<b>{html.escape(route)}</b>",
-        f"Площадка: {html.escape(q.venue)}"
-        + (f" / {html.escape(q.venue_detail)}" if q.venue_detail else ""),
         f"Тип: {kind}",
         "",
         f"<b>Откуда:</b> {html.escape(q.from_symbol)} · {html.escape(from_chain)}",
@@ -100,15 +103,27 @@ def format_quote(q: Quote) -> str:
         f"<b>Куда:</b> {html.escape(q.to_symbol)} · {html.escape(to_chain)}",
         f"Контракт: <code>{html.escape(q.to_mint)}</code>",
         "",
-        f"Отдаёшь: {q.amount_in:.6g} {html.escape(q.from_symbol)} (~${q.in_usd:,.2f})",
-        f"Получаешь: {q.amount_out:.6g} {html.escape(q.to_symbol)} (~${q.out_usd:,.2f})",
-        f"Дыра vs oracle: <b>+{edge:.1f}%</b>",
+        f"Лучший выход: {q.amount_in:.6g} {html.escape(q.from_symbol)} → {q.amount_out:.6g} {html.escape(q.to_symbol)}",
+        f"(~${q.in_usd:,.2f} → ~${q.out_usd:,.2f})  <b>+{q.edge_pct:.1f}%</b>",
         "Размер котировки: ~1 SOL",
+        "",
+        "<b>Где взять (все площадки с этой дырой):</b>",
     ]
-    links = [u for u in (q.url, from_exp, to_exp) if u]
-    if links:
+    seen_urls: set[str] = set()
+    for i, v in enumerate(fat, 1):
+        detail = f" / {v.venue_detail}" if v.venue_detail else ""
+        lines.append(
+            f"{i}. {html.escape(v.venue)}{html.escape(detail)}  +{v.edge_pct:.1f}%  "
+            f"{v.amount_in:.6g} {html.escape(v.from_symbol)} → {v.amount_out:.6g} {html.escape(v.to_symbol)}"
+        )
+        if v.url and v.url not in seen_urls:
+            lines.append(html.escape(v.url))
+            seen_urls.add(v.url)
+
+    extra_links = [u for u in (from_exp, to_exp) if u]
+    if extra_links:
         lines.append("")
-        lines.extend(html.escape(u) for u in links)
+        lines.extend(html.escape(u) for u in extra_links)
     return "\n".join(lines)
 
 

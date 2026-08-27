@@ -38,11 +38,14 @@ class Quote:
         return self.edge * 100.0
 
     @property
+    def opportunity_key(self) -> str:
+        from solana_bot.links import opportunity_key as _key
+
+        return _key(self.from_chain, self.from_mint, self.to_chain, self.to_mint)
+
+    @property
     def dedupe_key(self) -> str:
-        return (
-            f"{self.venue}:{self.from_chain}:{self.from_mint}:"
-            f"{self.to_chain}:{self.to_mint}:{self.quote_kind}"
-        )
+        return self.opportunity_key
 
 
 @dataclass(slots=True)

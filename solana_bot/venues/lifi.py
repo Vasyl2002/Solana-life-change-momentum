@@ -6,6 +6,7 @@ import logging
 from solana_bot.config import Settings
 from solana_bot.edge import edge, is_fat_hit, raw_amount, size_for_sol
 from solana_bot.http import Http
+from solana_bot.links import fair_px, jumper_url
 from solana_bot.models import Quote
 from solana_bot.oracles import Oracles
 from solana_bot.tokens import (
@@ -54,9 +55,9 @@ async def scan_lifi(
             if chain not in CHAIN_IDS:
                 continue
             dest, dest_sym = _dest(chain, src.mint)
-            dest_raw = raw_amount(size_for_sol(sol_usd, usdc_px, settings.quote_sol_amount), 6)
+            dest_px = fair_px(oracles, dest, dest_sym) or usdc_px
             tasks.append(
-                _one_leg(
+                _outbound(
                     http,
                     settings,
                     src.symbol,
@@ -65,19 +66,20 @@ async def scan_lifi(
                     dest_sym,
                     chain,
                     str(raw_in),
-                    str(dest_raw),
+                    src_px,
+                    dest_px,
                 )
             )
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for item in results:
-        if isinstance(item, list):
-            hits.extend(item)
+        if isinstance(item, Quote):
+            hits.append(item)
         elif isinstance(item, Exception):
             log.debug("lifi leg failed: %s", item)
     return hits
 
 
-async def _one_leg(
+async def _outbound(
     http: Http,
     settings: Settings,
     src_symbol: str,
@@ -86,9 +88,9 @@ async def _one_leg(
     dest_sym: str,
     chain: str,
     raw_in: str,
-    dest_raw: str,
-) -> list[Quote]:
-    out: list[Quote] = []
+    src_px: float,
+    dest_px: float,
+) -> Quote | None:
     q = await _quote(
         http,
         settings,
@@ -100,44 +102,17 @@ async def _one_leg(
         from_address=DUMMY_SOL,
         to_address=DUMMY_EVM,
     )
-    hit = _from_quote(
+    return _from_quote(
         q,
         settings,
         src_symbol,
         dest_sym,
         src_mint,
         dest,
-        "bridge-out",
-        from_chain="solana",
+        src_px,
+        dest_px,
         to_chain=chain,
     )
-    if hit:
-        out.append(hit)
-    q2 = await _quote(
-        http,
-        settings,
-        from_chain=CHAIN_IDS[chain]["lifi"],
-        to_chain=CHAIN_IDS["solana"]["lifi"],
-        from_token=dest,
-        to_token=src_mint,
-        from_amount=dest_raw,
-        from_address=DUMMY_EVM,
-        to_address=DUMMY_SOL,
-    )
-    hit = _from_quote(
-        q2,
-        settings,
-        dest_sym,
-        src_symbol,
-        dest,
-        src_mint,
-        "bridge-in",
-        from_chain=chain,
-        to_chain="solana",
-    )
-    if hit:
-        out.append(hit)
-    return out
 
 
 async def _quote(
@@ -179,30 +154,30 @@ def _from_quote(
     to_sym: str,
     from_mint: str,
     to_mint: str,
-    kind: str,
+    src_px: float,
+    dest_px: float,
     *,
-    from_chain: str,
     to_chain: str,
 ) -> Quote | None:
     if not isinstance(data, dict) or data.get("message"):
         return None
     est = data.get("estimate") or {}
-    try:
-        in_usd = float(est.get("fromAmountUSD") or 0)
-        out_usd = float(est.get("toAmountUSD") or 0)
-    except (TypeError, ValueError):
-        return None
-    if in_usd <= 0 or out_usd <= 0:
-        return None
-    if not is_fat_hit(in_usd, out_usd, settings.min_edge, settings.min_out_usd):
-        return None
     action = data.get("action") or {}
     from_tok = action.get("fromToken") or {}
     to_tok = action.get("toToken") or {}
     from_dec = int(from_tok.get("decimals") or 0)
     to_dec = int(to_tok.get("decimals") or 0)
-    amount_in = float(est.get("fromAmount") or 0) / (10 ** from_dec if from_dec else 1)
-    amount_out = float(est.get("toAmount") or 0) / (10 ** to_dec if to_dec else 1)
+    try:
+        amount_in = float(est.get("fromAmount") or 0) / (10 ** from_dec if from_dec else 1)
+        amount_out = float(est.get("toAmount") or 0) / (10 ** to_dec if to_dec else 1)
+    except (TypeError, ValueError):
+        return None
+    if amount_in <= 0 or amount_out <= 0:
+        return None
+    in_usd = amount_in * src_px
+    out_usd = amount_out * dest_px
+    if not is_fat_hit(in_usd, out_usd, settings.min_edge, settings.min_out_usd):
+        return None
     tool = str(data.get("tool") or "Li.Fi")
     src_addr = str(from_tok.get("address") or from_mint)
     dst_addr = str(to_tok.get("address") or to_mint)
@@ -219,8 +194,8 @@ def _from_quote(
         in_usd=in_usd,
         out_usd=out_usd,
         edge=edge(in_usd, out_usd),
-        quote_kind=kind,
-        from_chain=from_chain,
+        quote_kind="bridge-out",
+        from_chain="solana",
         to_chain=to_chain,
-        url="https://jumper.exchange/",
+        url=jumper_url("solana", to_chain, src_addr, dst_addr),
     )

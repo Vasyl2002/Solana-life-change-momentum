@@ -7,6 +7,7 @@ from solana_bot.config import Settings
 from solana_bot.curve import swap_out
 from solana_bot.edge import edge, is_fat_hit, size_for_sol
 from solana_bot.http import Http
+from solana_bot.links import allbridge_url, canonical_chain
 from solana_bot.models import Quote
 from solana_bot.oracles import Oracles
 from solana_bot.universe import Universe
@@ -165,7 +166,7 @@ async def scan_allbridge(
                     quote_kind="swap-pool",
                     from_chain="solana",
                     to_chain="solana",
-                    url="https://core.allbridge.io/",
+                    url=allbridge_url(),
                 )
             )
 
@@ -212,10 +213,10 @@ async def scan_allbridge(
                     in_usd=in_usd,
                     out_usd=out_usd,
                     edge=edge(in_usd, out_usd),
-                    quote_kind="bridge",
+                    quote_kind="bridge-out",
                     from_chain="solana",
-                    to_chain=dst.chain,
-                    url="https://core.allbridge.io/",
+                    to_chain=canonical_chain(dst.chain),
+                    url=allbridge_url(),
                 )
             )
     return hits

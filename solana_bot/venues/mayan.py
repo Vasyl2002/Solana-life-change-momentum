@@ -6,6 +6,7 @@ import logging
 from solana_bot.config import Settings
 from solana_bot.edge import edge, is_fat_hit, size_for_sol
 from solana_bot.http import Http
+from solana_bot.links import fair_px, mayan_url
 from solana_bot.models import Quote, Token
 from solana_bot.oracles import Oracles
 from solana_bot.tokens import BRIDGE_SOLANA, EVM_USDC, EVM_USDT, SOL, USDC, USDT
@@ -49,17 +50,18 @@ async def scan_mayan(
             if chain not in EVM_USDC:
                 continue
             dest, dest_sym, _ = _dest_token(chain, src)
-            tasks.append(_one_leg(http, settings, src, dest, dest_sym, chain, human_in, src_px, usdc_px))
+            dest_px = fair_px(oracles, dest, dest_sym) or usdc_px
+            tasks.append(_outbound(http, settings, src, dest, dest_sym, chain, human_in, src_px, dest_px))
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for item in results:
-        if isinstance(item, list):
-            hits.extend(item)
+        if isinstance(item, Quote):
+            hits.append(item)
         elif isinstance(item, Exception):
             log.debug("mayan leg failed: %s", item)
     return hits
 
 
-async def _one_leg(
+async def _outbound(
     http: Http,
     settings: Settings,
     src: Token,
@@ -68,9 +70,8 @@ async def _one_leg(
     chain: str,
     human_in: float,
     src_px: float,
-    usdc_px: float,
-) -> list[Quote]:
-    out: list[Quote] = []
+    dest_px: float,
+) -> Quote | None:
     q = await _quote(
         http,
         settings,
@@ -80,7 +81,7 @@ async def _one_leg(
         to_chain=chain,
         amount_in=human_in,
     )
-    hit = _to_hit(
+    return _to_hit(
         q,
         settings,
         src,
@@ -88,42 +89,13 @@ async def _one_leg(
         dest,
         human_in,
         src_px,
-        usdc_px,
+        dest_px,
         "bridge-out",
         from_chain="solana",
         to_chain=chain,
         from_mint=src.mint,
         to_mint=dest,
     )
-    if hit:
-        out.append(hit)
-    rev = await _quote(
-        http,
-        settings,
-        from_token=dest,
-        from_chain=chain,
-        to_token=src.mint,
-        to_chain="solana",
-        amount_in=human_in * src_px / usdc_px if dest_sym in {"USDC", "USDT"} else human_in,
-    )
-    hit = _to_hit(
-        rev,
-        settings,
-        Token(dest_sym, dest, 6, is_stable=True),
-        src.symbol,
-        src.mint,
-        None,
-        usdc_px if dest_sym in {"USDC", "USDT"} else src_px,
-        src_px,
-        "bridge-in",
-        from_chain=chain,
-        to_chain="solana",
-        from_mint=dest,
-        to_mint=src.mint,
-    )
-    if hit:
-        out.append(hit)
-    return out
 
 
 async def _quote(
@@ -212,5 +184,5 @@ def _to_hit(
         quote_kind=kind,
         from_chain=from_chain,
         to_chain=to_chain,
-        url="https://swap.mayan.finance/",
+        url=mayan_url(from_chain, to_chain, src_addr, dst_addr),
     )

@@ -5,10 +5,11 @@ from typing import Awaitable, Callable
 
 from solana_bot.config import Settings
 from solana_bot.http import Http
+from solana_bot.links import from_solana
 from solana_bot.models import Quote, ScanStats
 from solana_bot.oracles import Oracles
 from solana_bot.state import AlertState
-from solana_bot.telegram import Telegram, format_quote
+from solana_bot.telegram import Telegram, format_opportunity
 from solana_bot.universe import Universe, build_universe
 from solana_bot.venues.allbridge import scan_allbridge
 from solana_bot.venues.debridge import scan_debridge
@@ -59,16 +60,21 @@ async def run_scan(
             log.warning("%s failed: %s", name, exc)
 
     all_hits.sort(key=lambda q: q.edge, reverse=True)
-    stats.hits = len(all_hits)
+    outbound = [q for q in all_hits if from_solana(q.from_chain) and q.edge >= settings.min_edge]
+    stats.hits = len(outbound)
 
-    for q in all_hits:
-        if q.edge < settings.min_edge:
+    grouped: dict[str, list[Quote]] = {}
+    for q in outbound:
+        grouped.setdefault(q.opportunity_key, []).append(q)
+
+    for key, quotes in grouped.items():
+        quotes.sort(key=lambda q: q.edge, reverse=True)
+        best = quotes[0]
+        if not state.should_alert(key, best.edge_pct, settings.cooldown, settings.edge_improve_pp):
+            log.info("suppress duplicate %s +%.1f%% (%s venues)", key, best.edge_pct, len(quotes))
             continue
-        if not state.should_alert(q.dedupe_key, q.edge_pct, settings.cooldown, settings.edge_improve_pp):
-            log.info("suppress duplicate %s +%.1f%%", q.dedupe_key, q.edge_pct)
-            continue
-        ok = await telegram.send(format_quote(q))
+        ok = await telegram.send(format_opportunity(quotes))
         if ok:
-            state.mark(q.dedupe_key, q.edge_pct)
+            state.mark(key, best.edge_pct)
             stats.sent += 1
     return stats
