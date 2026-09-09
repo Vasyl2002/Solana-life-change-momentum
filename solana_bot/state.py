@@ -40,6 +40,37 @@ class AlertState:
         alerts[key] = {"ts": int(time.time()), "edge_pct": edge_pct}
         self.save()
 
+    def observe_candidate(
+        self,
+        key: str,
+        edge_pct: float,
+        *,
+        min_edge_pct: float,
+        required: int,
+        max_age_sec: int,
+    ) -> bool:
+        """Record a silent observation and say when it has persisted enough."""
+        candidates = self._data.setdefault("candidates", {})
+        now = int(time.time())
+        if edge_pct < min_edge_pct:
+            candidates.pop(key, None)
+            self.save()
+            return False
+        previous = candidates.get(key) or {}
+        previous_ts = int(previous.get("ts") or 0)
+        count = int(previous.get("count") or 0) + 1
+        if not previous_ts or now - previous_ts > max_age_sec:
+            count = 1
+        candidates[key] = {"ts": now, "count": count, "edge_pct": edge_pct}
+        self.save()
+        return count >= required
+
+    def clear_candidate(self, key: str) -> None:
+        candidates = self._data.get("candidates") or {}
+        if key in candidates:
+            candidates.pop(key, None)
+            self.save()
+
     def last_heartbeat_day(self) -> str | None:
         day = self._data.get("heartbeat_day")
         return str(day) if day else None

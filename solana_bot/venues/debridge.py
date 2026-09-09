@@ -12,7 +12,6 @@ from solana_bot.oracles import Oracles
 from solana_bot.tokens import (
     BRIDGE_SOLANA,
     CHAIN_IDS,
-    DUMMY_EVM,
     EVM_USDC,
     EVM_USDT,
     USDC,
@@ -49,6 +48,9 @@ async def scan_debridge(
     oracles: Oracles,
     uni: Universe,
 ) -> list[Quote]:
+    if not settings.bridge_quotes_enabled:
+        log.debug("deBridge skipped: set SOLANA_WALLET_ADDRESS and EVM_RECIPIENT_ADDRESS")
+        return []
     hits: list[Quote] = []
     sol_usd = oracles.sol_usd()
     if sol_usd <= 0:
@@ -108,7 +110,7 @@ async def _outbound(
         src_amount=raw_in,
         dst_chain=CHAIN_IDS[chain]["debridge"],
         dst_token=dest,
-        dst_recipient=DUMMY_EVM,
+        dst_recipient=settings.evm_recipient_address,
     )
     return _from_estimation(
         data,

@@ -32,6 +32,9 @@ async def scan_mayan(
     oracles: Oracles,
     uni: Universe,
 ) -> list[Quote]:
+    if not settings.bridge_quotes_enabled:
+        log.debug("Mayan skipped: set SOLANA_WALLET_ADDRESS and EVM_RECIPIENT_ADDRESS")
+        return []
     hits: list[Quote] = []
     sol_usd = oracles.sol_usd()
     if sol_usd <= 0:

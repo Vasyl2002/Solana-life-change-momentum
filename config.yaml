@@ -6,6 +6,11 @@ quote_sol: 1.0
 scan_interval_sec: 60
 alert_cooldown_sec: 21600
 edge_improve_pp: 15.0
+# A price must be seen in this many regular scans, then survive one fresh
+# all-venue re-check before Telegram receives it.
+candidate_confirmations: 2
+candidate_max_age_sec: 180
+confirmation_delay_sec: 5
 
 top_n: 5
 min_top5_liquidity_usd: 2000000

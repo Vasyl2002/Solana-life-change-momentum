@@ -12,8 +12,6 @@ from solana_bot.oracles import Oracles
 from solana_bot.tokens import (
     BRIDGE_SOLANA,
     CHAIN_IDS,
-    DUMMY_EVM,
-    DUMMY_SOL,
     EVM_USDC,
     EVM_USDT,
     USDC,
@@ -36,6 +34,9 @@ async def scan_lifi(
     oracles: Oracles,
     uni: Universe,
 ) -> list[Quote]:
+    if not settings.bridge_quotes_enabled:
+        log.debug("Li.Fi skipped: set SOLANA_WALLET_ADDRESS and EVM_RECIPIENT_ADDRESS")
+        return []
     hits: list[Quote] = []
     sol_usd = oracles.sol_usd()
     if sol_usd <= 0:
@@ -99,8 +100,8 @@ async def _outbound(
         from_token=src_mint,
         to_token=dest,
         from_amount=raw_in,
-        from_address=DUMMY_SOL,
-        to_address=DUMMY_EVM,
+        from_address=settings.solana_wallet_address,
+        to_address=settings.evm_recipient_address,
     )
     return _from_quote(
         q,

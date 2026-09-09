@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     jupiter_api_key: str = ""
+    solana_wallet_address: str = ""
+    evm_recipient_address: str = ""
     log_level: str = "INFO"
     data_dir: Path = Field(default_factory=lambda: ROOT / "data")
 
@@ -78,6 +80,23 @@ class Settings(BaseSettings):
     @property
     def edge_improve_pp(self) -> float:
         return float(self.v("edge_improve_pp", 15.0))
+
+    @property
+    def candidate_confirmations(self) -> int:
+        return max(2, int(self.v("candidate_confirmations", 2)))
+
+    @property
+    def candidate_max_age(self) -> int:
+        return max(self.interval, int(self.v("candidate_max_age_sec", 180)))
+
+    @property
+    def confirmation_delay(self) -> float:
+        return max(0.0, float(self.v("confirmation_delay_sec", 5)))
+
+    @property
+    def bridge_quotes_enabled(self) -> bool:
+        """Only quote routes for the operator's actual public addresses."""
+        return bool(self.solana_wallet_address and self.evm_recipient_address)
 
     @property
     def top_n(self) -> int:

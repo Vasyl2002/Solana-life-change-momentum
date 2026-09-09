@@ -19,3 +19,10 @@ def test_heartbeat_day_persists(tmp_path: Path):
     state.mark_heartbeat_day("2026-08-14")
     again = AlertState(path)
     assert again.last_heartbeat_day() == "2026-08-14"
+
+
+def test_candidate_needs_two_fresh_observations(tmp_path: Path):
+    state = AlertState(tmp_path / "state.json")
+    args = {"min_edge_pct": 20.0, "required": 2, "max_age_sec": 300}
+    assert not state.observe_candidate("route", 25.0, **args)
+    assert state.observe_candidate("route", 24.0, **args)
