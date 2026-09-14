@@ -1,0 +1,17 @@
+[Unit]
+Description=Solana mispricing bot (+20% DEX/bridge/stable holes)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/solana-momentum
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Kyiv
+ExecStart=/opt/solana-momentum/.venv/bin/python -m solana_bot
+Restart=always
+RestartSec=8
+
+[Install]
+WantedBy=multi-user.target
